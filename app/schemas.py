@@ -34,6 +34,9 @@ class DeviceV1(BaseModel):
     heartbeat_period: int
     enabled: bool
     revision: int
+    # Delivery target 编号 currently in effect for this device (advanced by
+    # every accepted save, including enabled-only round-trip saves).
+    target_no: int | None = None
 
 
 # --- v2: new configurator, milliseconds ----------------------------------
@@ -57,6 +60,8 @@ class DeviceV2(BaseModel):
     heartbeat_period_ms: int
     enabled: bool
     revision: int
+    # Delivery target 编号 currently in effect for this device.
+    target_no: int | None = None
 
 
 # --- admin / migration ---------------------------------------------------

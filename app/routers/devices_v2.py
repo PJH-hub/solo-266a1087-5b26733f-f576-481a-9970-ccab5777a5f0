@@ -11,7 +11,7 @@ from ..schemas import DeviceV2, DeviceV2Create, DeviceV2Save
 router = APIRouter(prefix="/api/v2/devices", tags=["v2-milliseconds"])
 
 
-def _serialize(row: sqlite3.Row) -> DeviceV2:
+def _serialize(row: sqlite3.Row, target_no: int | None = None) -> DeviceV2:
     if row["heartbeat_period_ms"] is not None:
         ms = row["heartbeat_period_ms"]
     else:
@@ -23,13 +23,18 @@ def _serialize(row: sqlite3.Row) -> DeviceV2:
         heartbeat_period_ms=ms,
         enabled=bool(row["enabled"]),
         revision=row["revision"],
+        target_no=target_no,
     )
 
 
 @router.get("", response_model=list[DeviceV2])
 def list_devices(request: Request) -> list[DeviceV2]:
     with db.get_conn(request.app.state.settings) as conn:
-        return [_serialize(row) for row in db.list_devices(conn)]
+        target_map = db.current_target_map(conn)
+        return [
+            _serialize(row, target_map.get(int(row["id"])))
+            for row in db.list_devices(conn)
+        ]
 
 
 @router.get("/{device_id}", response_model=DeviceV2)
@@ -38,7 +43,7 @@ def get_device(device_id: int, request: Request) -> DeviceV2:
         row = db.get_device(conn, device_id)
         if row is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "device not found")
-        return _serialize(row)
+        return _serialize(row, db.current_target_no(conn, device_id))
 
 
 @router.post("", response_model=DeviceV2, status_code=status.HTTP_201_CREATED)
@@ -50,12 +55,13 @@ def create_device(payload: DeviceV2Create, request: Request) -> DeviceV2:
                 name=payload.name,
                 heartbeat_period_ms=payload.heartbeat_period_ms,
                 enabled=payload.enabled,
+                source="v2",
             )
         except sqlite3.IntegrityError as exc:
             raise HTTPException(
                 status.HTTP_409_CONFLICT, f"device name already exists: {exc}"
             ) from exc
-        return _serialize(row)
+        return _serialize(row, 1)
 
 
 @router.put("/{device_id}", response_model=DeviceV2)
@@ -78,4 +84,4 @@ def save_device(
                 f"revision {payload.revision} is stale; "
                 f"current revision is {row['revision']}",
             )
-        return _serialize(row)
+        return _serialize(row, db.current_target_no(conn, device_id))
